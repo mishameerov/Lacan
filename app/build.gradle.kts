@@ -31,8 +31,8 @@ android {
         applicationId = "org.lacan"
         minSdk = 31
         targetSdk = 36
-        versionCode = 19
-        versionName = "0.2.2"
+        versionCode = 23
+        versionName = "0.3.0"
         testInstrumentationRunner = providers.gradleProperty("lacanTestRunner").getOrElse("androidx.test.runner.AndroidJUnitRunner")
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild { cmake { arguments += listOf("-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON", "-DCMAKE_BUILD_TYPE=Release") } }
@@ -52,7 +52,7 @@ dependencies {
     implementation("com.google.ai.edge.litert:litert-gpu:2.3.0")
     implementation(files("libs/jlibrosa-runtime.jar"))
     implementation("com.alphacephei:vosk-android:0.3.75")
-    implementation(files("libs/sherpa-onnx-1.12.32.aar"))
+    implementation(files("libs/sherpa-onnx-gigaam-v4.aar"))
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.work:work-runtime-ktx:2.10.5")
     implementation("androidx.activity:activity-compose:1.12.0")

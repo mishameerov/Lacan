@@ -26,6 +26,7 @@ object ModelCatalog {
     private const val whisperMediumOnnx = "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-medium/resolve/8c31d28503847560985df21f90e14f0c736e075e/"
     private const val whisperLargeOnnx = "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-large-v3/resolve/2a6507094dd6020d939d78e3f1834a1d06267fca/"
     private const val parakeet = "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/2bda32ec70b097a55adaa07d9a7173915b43cc78/"
+    private const val gigaV4Streaming = "https://huggingface.co/ai-babai/gigaam-v4-onnx/resolve/00936113c4ccdb679da0212ebdef8e52b73aac48/rnnt-streaming-640ms/"
     val models = listOf(
         ModelSpec("gigaam-v3-fp32-gpu", "GigaAM v3 FP32 · GPU · локальный эксперимент", "Русский, с пунктуацией. 886 МБ; MNN OpenCL на GPU, без скрытого перехода на CPU. Импортируйте проверенный файл .mnn; публичной загрузки нет. Требует много ОЗУ.", listOf(
             ModelFile("gigaam_v3_e2e_ctc_fp32.mnn", null, "bdebf9ad1f4e5221096c723fbafbe0c726a4903ea623dc33557d51bed5f5e76c", 886031144),
@@ -80,14 +81,23 @@ object ModelCatalog {
         ModelSpec("gigaam-multilingual-large", "GigaAM Multilingual 600M · Сбер", "Русский, английский, казахский, кыргызский и узбекский.", listOf(
             ModelFile("gigaam_multilingual_large_int8.onnx", gigaMultilingual + "model.int8.onnx", "6b6f195026b0f90721cd4593c664becf009a71131550b664eec71446ec351c81", 591645642),
             ModelFile("gigaam_multilingual_large_tokens.txt", gigaMultilingual + "tokens.txt", "9b5df7987cb4ca52c1a468649ce897fab1cd182067416e29fef49dfaa7a856c2", 391)
-        ), "sherpa", featureDim = 64)
+        ), "sherpa", featureDim = 64),
+        ModelSpec("gigaam-v4-streaming", "GigaAM v4 · Сбер", "Русский и английский языки.", listOf(
+            ModelFile("v4_rnnt_640ms_stream_step.int8.onnx", gigaV4Streaming + "v4_rnnt_640ms_stream_step.int8.onnx", "c0eb2185b884ceaef5f0ab79d01f6032591577f1aabbf04b85e7e157436ed69c", 241144602),
+            ModelFile("v4_rnnt_640ms_stream_frontend.onnx", gigaV4Streaming + "v4_rnnt_640ms_stream_frontend.onnx", "ace0f495c4f57cf8c09e1c961e7b811693b26066627bd7e2dddb46548fe2a570", 3228803),
+            ModelFile("v4_rnnt_640ms_e2e_decoder.onnx", gigaV4Streaming + "v4_rnnt_640ms_e2e_decoder.onnx", "9d670e5d65660991c9b4bc634ebbbb1833b7ae2e591bcdf02b64087742fc9012", 4599971),
+            ModelFile("v4_rnnt_640ms_e2e_joint.onnx", gigaV4Streaming + "v4_rnnt_640ms_e2e_joint.onnx", "2562c6928dddd340910e8fec75094417d7cbadea7dcea7d4df99892397a19cff", 2712939),
+            ModelFile("tokens.e2e.txt", gigaV4Streaming + "tokens.e2e.txt", "4af4f59269ff664ea6a55838b12fa0cb5e07bd5e019202b4d38b3fbc9275e923", 9982)
+        ), "sherpa-gigaam-streaming", featureDim = 64)
     )
-    // Keep experimental definitions for reproducibility; offer these three for daily tests.
-    val activeModels = listOf("gigaam-v3-fp32", "gigaam-multilingual-large", "parakeet-tdt-0-6b-v3").map { id -> models.single { it.id == id } }
+    // Keep legacy definitions for reproducibility; expose only the true streaming model for daily use.
+    val activeModels = listOf("gigaam-v4-streaming").map { id -> models.single { it.id == id } }
+    fun resumableDownloads(ids: List<String>): List<String> = ids.filter { id ->
+        activeModels.any { it.id == id && it.downloadable }
+    }.distinct()
     fun activeSelection(previous: String): String = when {
         activeModels.any { it.id == previous } -> previous
-        previous.startsWith("parakeet") -> "parakeet-tdt-0-6b-v3"
-        else -> "gigaam-v3-fp32"
+        else -> "gigaam-v4-streaming"
     }
 
 }

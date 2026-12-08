@@ -33,7 +33,7 @@ class ModelDownloads private constructor(private val context: Context) {
     }
     private val preferences = context.getSharedPreferences("model_download_queue", Context.MODE_PRIVATE)
     private val lock = Any()
-    private val queue = readArray(preferences.getString("queue", null)).filter { id -> ModelCatalog.models.any { it.id == id && it.downloadable } }.toMutableList()
+    private val queue = ModelCatalog.resumableDownloads(readArray(preferences.getString("queue", null))).toMutableList()
     private val progress = readObject(preferences.getString("progress", null)).let { json ->
         json.keys().asSequence().associateWith { json.optDouble(it, 0.0).toFloat().coerceIn(0f, 1f) }.toMutableMap()
     }
@@ -46,11 +46,15 @@ class ModelDownloads private constructor(private val context: Context) {
     val state: StateFlow<ModelDownloadState> = mutableState.asStateFlow()
 
     init {
+        progress.keys.retainAll(queue.toSet())
+        errors.keys.retainAll(ModelCatalog.activeModels.map { it.id }.toSet())
+        save()
         // Repairs the narrow process-death window between saving the queue and scheduling work.
         if (queue.isNotEmpty()) schedule(ExistingWorkPolicy.KEEP)
     }
     fun enqueue(id: String) {
-        ModelCatalog.models.single { it.id == id }.requireDownloadable()
+        val model = ModelCatalog.activeModels.find { it.id == id } ?: return
+        model.requireDownloadable()
         synchronized(lock) {
             if (id !in queue) { queue += id; progress.putIfAbsent(id, 0f) }
             errors.remove(id)

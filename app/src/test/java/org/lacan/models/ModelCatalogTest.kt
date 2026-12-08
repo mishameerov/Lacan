@@ -4,23 +4,45 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ModelCatalogTest {
-    @Test fun dailyModelsIncludeBothGigaAmVariantsAndParakeet() {
-        assertEquals(listOf("gigaam-v3-fp32", "gigaam-multilingual-large", "parakeet-tdt-0-6b-v3"), ModelCatalog.activeModels.map { it.id })
-        assertEquals("GigaAM v3 · Сбер", ModelCatalog.activeModels[0].title)
-        assertEquals("GigaAM Multilingual 600M · Сбер", ModelCatalog.activeModels[1].title)
-        assertEquals("Parakeet TDT v3 · NVIDIA", ModelCatalog.activeModels[2].title)
-        assertEquals("Русский язык.", ModelCatalog.activeModels[0].description)
-        assertEquals("Русский, английский, казахский, кыргызский и узбекский.", ModelCatalog.activeModels[1].description)
-        assertEquals("Русский, английский и ещё 23 языка.", ModelCatalog.activeModels[2].description)
-        ModelCatalog.activeModels.forEach { model ->
-            assertFalse(model.description.contains("МБ"))
-            assertFalse(model.description.contains("CPU"))
-            assertFalse(model.description.contains("int8"))
-        }
-        assertEquals("gigaam-v3-fp32", ModelCatalog.activeSelection("gigaam-v3-fp32-gpu"))
-        assertEquals("parakeet-tdt-0-6b-v3", ModelCatalog.activeSelection("parakeet-tdt-gpu"))
-        assertEquals("gigaam-v3-fp32", ModelCatalog.activeSelection("whisper-medium-onnx"))
-        ModelCatalog.activeModels.forEach { assertEquals(it.id, ModelCatalog.activeSelection(it.id)) }
+    @Test fun resumedQueueDropsRetiredAndUnknownModelsWithoutDuplicatingActiveDownload() {
+        assertEquals(listOf("gigaam-v4-streaming"), ModelCatalog.resumableDownloads(listOf(
+            "gigaam-v3-fp32", "gigaam-v4-streaming", "unknown", "parakeet-tdt-0-6b-v3", "gigaam-v4-streaming")))
+    }
+
+    @Test fun streamingGigaAmIsTheOnlyDailyChoiceAndOldSelectionsMigrate() {
+        val id = "gigaam-v4-streaming"
+        assertEquals(listOf(id), ModelCatalog.activeModels.map { it.id })
+        val model = ModelCatalog.activeModels.single()
+        assertEquals("GigaAM v4 · Сбер", model.title)
+        assertEquals("sherpa-gigaam-streaming", model.engine)
+        assertTrue(model.description.contains("Русский"))
+        assertTrue(model.description.contains("английский"))
+        assertEquals("gigaam-v4-streaming", ModelCatalog.activeSelection("gigaam-v3-fp32"))
+        assertEquals("gigaam-v4-streaming", ModelCatalog.activeSelection("parakeet-tdt-0-6b-v3"))
+        assertEquals("gigaam-v4-streaming", ModelCatalog.activeSelection("whisper-medium-onnx"))
+        assertEquals(id, ModelCatalog.activeSelection(id))
+    }
+
+    @Test fun streamingGigaAmHasPinnedMatchingInt8Package() {
+        val model = ModelCatalog.models.single { it.id == "gigaam-v4-streaming" }
+        val revision = "00936113c4ccdb679da0212ebdef8e52b73aac48"
+        val base = "https://huggingface.co/ai-babai/gigaam-v4-onnx/resolve/$revision/rnnt-streaming-640ms/"
+        assertEquals("sherpa-gigaam-streaming", model.engine)
+        assertEquals(64, model.featureDim)
+        assertEquals(setOf(
+            "v4_rnnt_640ms_stream_step.int8.onnx",
+            "v4_rnnt_640ms_stream_frontend.onnx",
+            "v4_rnnt_640ms_e2e_decoder.onnx",
+            "v4_rnnt_640ms_e2e_joint.onnx",
+            "tokens.e2e.txt"
+        ), model.files.map { it.name }.toSet())
+        assertEquals(251_696_297L, model.totalBytes)
+        model.files.forEach { assertTrue(it.url!!.startsWith(base)) }
+        assertEquals("c0eb2185b884ceaef5f0ab79d01f6032591577f1aabbf04b85e7e157436ed69c", model.files.single { it.name == "v4_rnnt_640ms_stream_step.int8.onnx" }.sha256)
+        assertEquals("ace0f495c4f57cf8c09e1c961e7b811693b26066627bd7e2dddb46548fe2a570", model.files.single { it.name == "v4_rnnt_640ms_stream_frontend.onnx" }.sha256)
+        assertEquals("9d670e5d65660991c9b4bc634ebbbb1833b7ae2e591bcdf02b64087742fc9012", model.files.single { it.name == "v4_rnnt_640ms_e2e_decoder.onnx" }.sha256)
+        assertEquals("2562c6928dddd340910e8fec75094417d7cbadea7dcea7d4df99892397a19cff", model.files.single { it.name == "v4_rnnt_640ms_e2e_joint.onnx" }.sha256)
+        assertEquals("4af4f59269ff664ea6a55838b12fa0cb5e07bd5e019202b4d38b3fbc9275e923", model.files.single { it.name == "tokens.e2e.txt" }.sha256)
     }
 
     @Test fun multilingualWhisperOnnxChoicesHaveEncoderDecoderAndTokens() {

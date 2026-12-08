@@ -217,12 +217,28 @@ private fun ModelsContent(state: ScreenState, actions: UiActions) {
                 }
             }
         }
+        if (state.retiredModels.isNotEmpty()) {
+            Text("Ранее скачанные модели", style = MaterialTheme.typography.titleMedium, color = Ink)
+            Text("Эти модели не используются в потоковом режиме. Их можно удалить, чтобы освободить место.",
+                style = MaterialTheme.typography.bodyMedium, color = MutedInk)
+            state.retiredModels.forEach { model ->
+                OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(model.title, modifier = Modifier.weight(1f), color = Ink)
+                        TextButton(onClick = { actions.removeModel(model.id) }, enabled = !state.busy && state.downloadingId == null) {
+                            Text("Удалить")
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
 @Composable
 internal fun RecommendedModelLabel(modelId: String) {
-    if (modelId == "gigaam-v3-fp32") {
+    if (modelId == "gigaam-v4-streaming") {
         Text("Рекомендуемая", style = MaterialTheme.typography.labelSmall, color = Success)
     }
 }
@@ -285,6 +301,12 @@ private fun SettingsContent(state: ScreenState, actions: UiActions, appearance: 
                         )
                     }
                 }
+            }
+        }
+        ContentCard(title = "Точка в конце диктовки", supporting = "Завершать текст точкой. Если выключено, последняя точка удаляется. Знаки ? и ! и многоточие сохраняются. Применяется к следующей диктовке.") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Точка в конце диктовки", modifier = Modifier.weight(1f), color = Ink)
+                Switch(checked = state.finalPeriod, onCheckedChange = actions::setFinalPeriod)
             }
         }
         ContentCard(title = "Убирать звуки заминки", supporting = "Удаляет «э-э-э», «ааа», «м-м-м» из итогового текста. Обычные слова сохраняются. Применяется к следующей диктовке.") {

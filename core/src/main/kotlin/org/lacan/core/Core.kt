@@ -81,11 +81,31 @@ class AudioSpool(private val file: File) : AutoCloseable {
 /**
  * Energy selects convenient cut points; it never decides whether audio is speech.
  * Keep every nonzero window, including arbitrarily quiet words. Pause cuts need
- * eight seconds of context; forced cuts stay within 20s with 750ms overlap.
+ * eight seconds of context; forced cuts use 18s with 750ms overlap. Hold each
+ * candidate for two seconds so a short final remainder can be decoded together
+ * with it, within the 20s input limit. No samples or quiet words are discarded.
  * Only digital silence is skipped. A speech VAD can later avoid noise work without
  * reintroducing volume-based loss. Sample payloads remain in AudioSpool.
  */
-class Segmenter {
+class Segmenter(private val finalizationGuardSamples: Int = 32000) {
+    init { require(finalizationGuardSamples in 0..32000) }
+    private val windowLimit = MAX_WINDOW - finalizationGuardSamples
+    private var pending: AudioSegment? = null
+
+    private fun emit(segment: AudioSegment, result: MutableList<AudioSegment>) {
+        pending?.let { result += it }
+        pending = segment
+    }
+
+    private fun releaseReady(result: MutableList<AudioSegment>) {
+        pending?.let {
+            if (position - it.end >= finalizationGuardSamples) {
+                result += it
+                pending = null
+            }
+        }
+    }
+
     private var position = 0L
     private var frameSamples = 0
     private var frameEnergy = 0L
@@ -109,6 +129,7 @@ class Segmenter {
             frameSamples++
             position++
             if (frameSamples == 160) processFrame(result)
+            releaseReady(result)
         }
         if (position == MAX_SESSION) {
             flush(result)
@@ -133,11 +154,11 @@ class Segmenter {
         frameEnergy = 0
         val length = position - start
         val pause = position - lastLoudEnd >= 9600
-        if (length >= MAX_WINDOW || (length >= 128000 && pause)) {
-            if (novelSignal) result += AudioSegment(start, position, overlap)
+        if (length >= windowLimit || (length >= 128000 && pause)) {
+            if (novelSignal) emit(AudioSegment(start, position, overlap), result)
             // Low volume is not proof of a real pause: overlap quiet words too.
             val digitalSilence = position - lastSignalEnd >= 9600
-            val nextOverlap = if (novelSignal && (length >= MAX_WINDOW || !digitalSilence)) 12000 else 0
+            val nextOverlap = if (novelSignal && (length >= windowLimit || !digitalSilence)) 12000 else 0
             start = position - nextOverlap
             overlap = nextOverlap
             novelSignal = false
@@ -146,7 +167,15 @@ class Segmenter {
 
     private fun flush(result: MutableList<AudioSegment>) {
         processFrame(result)
-        if (novelSignal && position > start) result += AudioSegment(start, position, overlap)
+        val tail = if (novelSignal && position > start) AudioSegment(start, position, overlap) else null
+        val held = pending
+        if (held != null) {
+            // Reserve two seconds inside the 20s ASR limit. A short final remainder
+            // is decoded once with its full preceding context, never as a tiny replay.
+            check(position - held.start <= MAX_WINDOW)
+            result += if (tail != null) held.copy(end = tail.end) else held
+            pending = null
+        } else if (tail != null) result += tail
         start = position
         novelSignal = false
     }
@@ -173,6 +202,14 @@ class TranscriptAssembler {
                     break
                 }
             }
+        }
+        if (skip > 0) {
+            // Only recover sentence punctuation at an actually matched audio boundary.
+            // Never infer a sentence boundary from capitalization (names, acronyms).
+            val oldEnd = previous.last().takeLastWhile { !it.isLetterOrDigit() }
+            val newEnd = incoming[skip - 1].takeLastWhile { !it.isLetterOrDigit() }
+            val sentenceEnd = newEnd.takeWhile { it in ".!?…" }
+            if (oldEnd.isEmpty() && sentenceEnd.isNotEmpty()) this.text += sentenceEnd
         }
         val added = incoming.drop(skip).joinToString(" ")
         if (added.isNotEmpty()) this.text = listOf(this.text, added).filter { it.isNotEmpty() }.joinToString(" ")

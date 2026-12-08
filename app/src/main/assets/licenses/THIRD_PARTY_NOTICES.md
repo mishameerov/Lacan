@@ -7,8 +7,9 @@ Lacan is GPL-3.0-only. Models are optional user downloads and run locally.
 - Whisper multilingual base/small ONNX int8 conversions by csukuangfj, original OpenAI Whisper MIT weights: https://huggingface.co/csukuangfj/sherpa-onnx-whisper-base/tree/bb53ee204431c90d314c1cc08d28d23e5b7927cc and https://huggingface.co/csukuangfj/sherpa-onnx-whisper-small/tree/8f3c18b358db4d1f2fc1eae49d75cd20989e4309 .
 - Whisper multilingual medium and full large-v3 ONNX int8 exports by csukuangfj; original OpenAI Whisper weights MIT: https://huggingface.co/csukuangfj/sherpa-onnx-whisper-medium and https://huggingface.co/csukuangfj/sherpa-onnx-whisper-large-v3 . Immutable revisions and file hashes are in ModelCatalog.kt and docs/model-options.md.
 - NVIDIA Parakeet TDT 0.6B v3, NVIDIA, CC BY 4.0: https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3 . License: https://creativecommons.org/licenses/by/4.0/ . Model converted to ONNX and quantized to int8 by csukuangfj: https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/tree/2bda32ec70b097a55adaa07d9a7173915b43cc78 . Lacan downloads these modified weights separately and does not claim NVIDIA endorsement.
-- sherpa-onnx v1.12.32, Apache-2.0: https://github.com/k2-fsa/sherpa-onnx/tree/v1.12.32
-- ONNX Runtime 1.23.2 bundled in the sherpa Android AAR, MIT: https://github.com/microsoft/onnxruntime/tree/v1.23.2
+- sherpa-onnx streaming fork (Apache-2.0), ai-babai revision 411c7c3ed6232348add92537fdfd61f7f5b6588d: https://github.com/ai-babai/sherpa-onnx/tree/411c7c3ed6232348add92537fdfd61f7f5b6588d . Built locally for Android; build recipe and local exception-boundary patch are in tools/prepare-sherpa-streaming.sh.
+- ONNX Runtime 1.28.2 bundled in the streaming sherpa Android AAR, MIT: https://github.com/microsoft/onnxruntime/tree/v1.28.2
+- GigaAM v4, Sber / GigaAM team, MIT: https://huggingface.co/ai-sage/GigaAM-v4 . Streaming RNN-T INT8 ONNX conversion by ai-babai / Maksim Popkov, pinned revision 00936113c4ccdb679da0212ebdef8e52b73aac48: https://huggingface.co/ai-babai/gigaam-v4-onnx/tree/00936113c4ccdb679da0212ebdef8e52b73aac48 . Matching E2E graphs and tokens are downloaded separately and verified by SHA-256.
 - GigaAM v3, GigaChat Team, MIT; Sherpa-compatible export by BahamutRU is declared MIT in its model card. Export revision b2176bb2acabc2a9983ae597e0a16cdb8ef33e77: https://huggingface.co/BahamutRU/GigaAM-v3-sherpa-onnx/tree/b2176bb2acabc2a9983ae597e0a16cdb8ef33e77 . Russian is the target; mixed English is unvalidated.
 
 - GigaAM Multilingual600M, GigaChat Team, MIT; sherpa-compatible int8 export by fussraider, MIT: https://huggingface.co/fussraider/GigaAM-Multilingual-sherpa-onnx-ctc/tree/9f5a77e8975211abe8511693accd3a63ee1e9f43 . Original model: https://huggingface.co/ai-sage/GigaAM-Multilingual .
@@ -6499,7 +6500,3 @@ SOFTWARE.
 - kaldi-native-fbank 1.22.3, Apache-2.0: https://github.com/csukuangfj/kaldi-native-fbank .
 - kissfft, BSD-3-Clause, commit `febd4caeed32e33ad8b2e0bb5ea77542c40f18ec`: https://github.com/mborgerding/kissfft . Full notices are bundled under assets/licenses.
 - GigaAM v3 FP32 weights and bundled CTC tokens retain the GigaAM MIT license listed above. MNN conversion preserves FP32 weights; converted weights are imported separately and are not bundled in the APK.
-
-## AndroidX WorkManager
-
-AndroidX WorkManager 2.10.5, The Android Open Source Project, Apache License 2.0 (license text included above). Used for persistent queued model downloads. Source: https://android.googlesource.com/platform/frameworks/support/+/androidx-main/work/

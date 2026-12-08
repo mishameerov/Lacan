@@ -8,6 +8,14 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 class CoreTest {
+    @Test fun shortFinalRemainderIsDecodedTogetherWithItsContext() {
+        val segmenter = Segmenter()
+        val sent = segmenter.accept(ShortArray(128000) { 100 }).toMutableList()
+        sent += segmenter.accept(ShortArray(17) { 70 })
+        sent += segmenter.finish()
+        assertEquals(listOf(AudioSegment(0, 128017)), sent)
+    }
+
     @Test fun spoolSupportsRandomReadsAndExactPcmNormalization() {
         val file = File.createTempFile("lacan", ".pcm")
         val spool = AudioSpool(file)
@@ -58,25 +66,25 @@ class CoreTest {
     }
 
     @Test fun silenceNeverSchedulesRecognition() {
-        val segmenter = Segmenter()
+        val segmenter = Segmenter(finalizationGuardSamples = 0)
         repeat(35) { assertTrue(segmenter.accept(ShortArray(16000)).isEmpty()) }
         assertTrue(segmenter.finish().isEmpty())
         assertTrue(segmenter.finish().isEmpty())
     }
 
     @Test fun quietSpeechAndLeadingWordsAreNeverFilteredByVolume() {
-        val segmenter = Segmenter()
+        val segmenter = Segmenter(finalizationGuardSamples = 0)
         segmenter.accept(ShortArray(16000) { 100 })
         segmenter.accept(ShortArray(8000) { 2000 })
         segmenter.accept(ShortArray(32000) { 80 })
         assertEquals(AudioSegment(0, 56000), segmenter.finish().single())
-        val quiet = Segmenter()
+        val quiet = Segmenter(finalizationGuardSamples = 0)
         quiet.accept(ShortArray(24000) { 10 })
         assertEquals(AudioSegment(0, 24000), quiet.finish().single())
     }
 
     @Test fun naturalPausesKeepContextUntilEightSecondsAndDoNotLoseTail() {
-        val segmenter = Segmenter()
+        val segmenter = Segmenter(finalizationGuardSamples = 0)
         repeat(4) {
             assertTrue(segmenter.accept(ShortArray(16000) { 2000 }).isEmpty())
             val chunks = segmenter.accept(ShortArray(16000))
@@ -88,7 +96,7 @@ class CoreTest {
     }
 
     @Test fun quietSpeechAtBoundaryKeepsOverlapForWordsAcrossCuts() {
-        val segmenter = Segmenter()
+        val segmenter = Segmenter(finalizationGuardSamples = 0)
         val first = segmenter.accept(ShortArray(128000) { 100 }).single()
         segmenter.accept(ShortArray(16000) { 100 })
         val tail = segmenter.finish().single()
@@ -99,7 +107,7 @@ class CoreTest {
     }
 
     @Test fun continuousSpeechCoversTenMinutesWithBoundedOverlapAndShortTail() {
-        val segmenter = Segmenter()
+        val segmenter = Segmenter(finalizationGuardSamples = 0)
         val segments = mutableListOf<AudioSegment>()
         repeat(600) { segments += segmenter.accept(ShortArray(16000) { 2000 }) }
         segments += segmenter.finish()
@@ -115,12 +123,12 @@ class CoreTest {
     }
 
     @Test fun forcedBoundaryDoesNotDropSubframeTailOrReplayOnlyOverlap() {
-        val segmenter = Segmenter()
+        val segmenter = Segmenter(finalizationGuardSamples = 0)
         val first = segmenter.accept(ShortArray(320000) { 2000 }).single()
         assertEquals(AudioSegment(0, 320000), first)
         segmenter.accept(ShortArray(17) { 2000 })
         assertEquals(AudioSegment(308000, 320017, 12000), segmenter.finish().single())
-        val exact = Segmenter()
+        val exact = Segmenter(finalizationGuardSamples = 0)
         assertEquals(1, exact.accept(ShortArray(320000) { 2000 }).size)
         assertTrue(exact.finish().isEmpty())
     }

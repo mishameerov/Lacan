@@ -8,6 +8,7 @@ data class ScreenState(
     val overlayGranted: Boolean = false,
     val accessibilityEnabled: Boolean = false,
     val enabled: Boolean = true,
+    val finalPeriod: Boolean = true,
     val removeHesitations: Boolean = true,
     val buttonColor: DictationButtonColor = DictationButtonColor.Orange,
     val busy: Boolean = false,
@@ -23,6 +24,7 @@ data class ScreenState(
     val preview: String = "",
     val result: String = "",
     val models: List<ModelCard> = emptyList(),
+    val retiredModels: List<ModelCard> = emptyList(),
     val downloadingId: String? = null,
     val downloadProgress: Float = 0f,
     val queuedDownloadIds: Set<String> = emptySet(),
@@ -35,6 +37,7 @@ data class ScreenState(
 interface UiActions {
     fun microphone(); fun notifications(); fun overlay(); fun accessibility()
     fun setEnabled(value: Boolean); fun setLanguage(value: String)
+    fun setFinalPeriod(value: Boolean) {}
     fun setRemoveHesitations(value: Boolean) {}
     fun setButtonColor(value: DictationButtonColor) {}
     fun importModel(id: String)

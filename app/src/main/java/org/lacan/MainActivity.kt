@@ -136,6 +136,7 @@ class MainActivity : ComponentActivity() {
                 .show()
         }
         override fun setEnabled(value: Boolean) = runtime.setEnabled(value)
+        override fun setFinalPeriod(value: Boolean) = runtime.setFinalPeriod(value)
         override fun setRemoveHesitations(value: Boolean) = runtime.setRemoveHesitations(value)
         override fun setButtonColor(value: org.lacan.ui.DictationButtonColor) = runtime.setButtonColor(value)
         override fun setLanguage(value: String) = runtime.setLanguage(value)

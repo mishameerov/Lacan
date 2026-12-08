@@ -7,6 +7,18 @@ class TranscriptAssemblerTest {
     private fun join(before: String, after: String, overlap: Boolean = true): String =
         TranscriptAssembler().apply { append(before, false); append(after, overlap) }.text
 
+    @Test fun restoresSentenceEndFromMatchedOverlap() {
+        assertEquals("Я закончил работу. Теперь отдыхаю", join("Я закончил работу", "работу. Теперь отдыхаю"))
+        assertEquals("Ты закончил? Тогда идём", join("Ты закончил", "закончил? Тогда идём"))
+        assertEquals("Он готов!", join("Он готов", "готов!"))
+    }
+
+    @Test fun keepsExistingPunctuationAndDoesNotInventSentenceBoundaries() {
+        assertEquals("Ты готов? Идём", join("Ты готов?", "готов. Идём"))
+        assertEquals("Я работаю в Москве", join("Я работаю в", "в Москве"))
+        assertEquals("Он готов. Он готов", join("Он готов.", "Он готов", false))
+    }
+
     @Test fun normalizesYoCaseAndBoundaryPunctuation() {
         assertEquals("Проверь всё готово, дальше", join("Проверь всё готово,", "ВСЕ ГОТОВО дальше"))
         assertEquals("Включи подъём уровня", join("Включи подъём", "подъем уровня"))

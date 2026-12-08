@@ -86,7 +86,11 @@ class ModelRepository(private val context: Context) {
             checkActive()
         }
     }
-    fun remove(spec: ModelSpec) { check(directory(spec).deleteRecursively()) { "Cannot remove model" } }
+    fun hasLocalFiles(spec: ModelSpec): Boolean = directory(spec).exists() || File(root, ".${spec.id}-download").exists()
+    fun remove(spec: ModelSpec) {
+        check(directory(spec).deleteRecursively()) { "Cannot remove model" }
+        check(File(root, ".${spec.id}-download").deleteRecursively()) { "Cannot remove partial download" }
+    }
 
     /** Persistent staging belongs to the exact pinned manifest; cancellation keeps resumable bytes. */
     suspend fun download(spec: ModelSpec, checkActive: () -> Unit = {}, onProgress: (Float) -> Unit) = withContext(Dispatchers.IO) {

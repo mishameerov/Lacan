@@ -1,5 +1,6 @@
 # macOS and local editor files
 .DS_Store
+.codex-attachments/
 .idea/
 *.iml
 .vscode/

@@ -40,7 +40,7 @@ class AppRuntime(private val context: Context) {
     private var engineKey: String? = null
     private val gate = SessionGate()
     private var selected = ModelCatalog.activeSelection(prefs.getString("model", "") ?: "")
-    private val mutable = MutableStateFlow(ScreenState(removeHesitations = prefs.getBoolean("remove_hesitations", true), buttonColor = DictationButtonColor.fromPreference(prefs.getString("button_color", null)), enabled = prefs.getBoolean("enabled", true), language = prefs.getString("language", "ru") ?: "ru", setupModelId = prefs.getString("setup_model", null)))
+    private val mutable = MutableStateFlow(ScreenState(finalPeriod = prefs.getBoolean("final_period", true), removeHesitations = prefs.getBoolean("remove_hesitations", true), buttonColor = DictationButtonColor.fromPreference(prefs.getString("button_color", null)), enabled = prefs.getBoolean("enabled", true), language = prefs.getString("language", "ru") ?: "ru", setupModelId = prefs.getString("setup_model", null)))
     val state: StateFlow<ScreenState> = mutable.asStateFlow()
     @Volatile private var current: Session? = null
     private var modelMutation = false
@@ -51,7 +51,7 @@ class AppRuntime(private val context: Context) {
     private var pendingStartJob: Job? = null
     private var loadingIndicatorJob: Job? = null
     private val downloads = ModelDownloads.get(context)
-    private class Session(val token: Long, val spec: ModelSpec, val language: String, val spool: AudioSpool, val removeHesitations: Boolean) {
+    private class Session(val token: Long, val spec: ModelSpec, val language: String, val spool: AudioSpool, val removeHesitations: Boolean, val finalPeriod: Boolean) {
         val id = UUID.randomUUID().toString()
         val started = System.currentTimeMillis()
         val monotonicStarted = SystemClock.elapsedRealtime()
@@ -61,7 +61,8 @@ class AppRuntime(private val context: Context) {
             return (stoppedAt.get() - monotonicStarted).coerceAtLeast(0)
         }
         val cancelled = AtomicBoolean(false)
-        val segmenter = Segmenter()
+        val chunks = StreamingChunker()
+        @Volatile var streaming: StreamingRecognition? = null
         val queue = Channel<AudioSegment>(Channel.UNLIMITED) // small descriptors, never audio arrays
         val captureEnded = CompletableDeferred<Unit>()
         @Volatile var reason = "user"
@@ -70,6 +71,10 @@ class AppRuntime(private val context: Context) {
     }
     init {
         prefs.edit().putString("model", selected).apply()
+        if (state.value.setupModelId != null && ModelCatalog.activeModels.none { it.id == state.value.setupModelId }) {
+            prefs.edit().remove("setup_model").apply()
+            mutable.update { it.copy(setupModelId = null) }
+        }
         // Process death never resumes microphone or replays insertion.
         File(context.cacheDir, "audio").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
         scope.launch {
@@ -108,8 +113,10 @@ class AppRuntime(private val context: Context) {
             !modelMutation && engine != null && engineKey == "$selected:${it.language}") }
     }
     private fun refreshModels() {
-        mutable.update { it.copy(models = ModelCatalog.activeModels.map { m -> ModelCard(m.id, m.title, m.description,
-            ((m.totalBytes + 999999) / 1000000).toInt(), repository.isInstalled(m), m.id == selected, m.localImportFile != null, m.downloadable) }) }
+        fun card(m: ModelSpec) = ModelCard(m.id, m.title, m.description,
+            ((m.totalBytes + 999999) / 1000000).toInt(), repository.isInstalled(m), m.id == selected, m.localImportFile != null, m.downloadable)
+        mutable.update { it.copy(models = ModelCatalog.activeModels.map(::card),
+            retiredModels = ModelCatalog.models.filter { m -> m !in ModelCatalog.activeModels && repository.hasLocalFiles(m) }.map(::card)) }
         refreshReadiness()
     }
     fun setEnabled(value: Boolean) {
@@ -117,6 +124,10 @@ class AppRuntime(private val context: Context) {
         prefs.edit().putBoolean("enabled", value).apply(); mutable.update { it.copy(enabled = value) }
         refreshReadiness()
         if (value) warmModel() else releaseIdleModel()
+    }
+    fun setFinalPeriod(value: Boolean) {
+        prefs.edit().putBoolean("final_period", value).apply()
+        mutable.update { it.copy(finalPeriod = value) }
     }
     fun setRemoveHesitations(value: Boolean) {
         prefs.edit().putBoolean("remove_hesitations", value).apply()
@@ -204,7 +215,7 @@ class AppRuntime(private val context: Context) {
     }
     fun removeModel(id: String) {
         if (state.value.busy || modelMutation || state.value.downloadingId == id) return
-        val spec = ModelCatalog.activeModels.find { it.id == id } ?: return
+        val spec = ModelCatalog.models.find { it.id == id } ?: return
         modelMutation = true
         scope.launch {
           try {
@@ -317,7 +328,7 @@ class AppRuntime(private val context: Context) {
         if (locked()) { message("Разблокируйте экран для диктовки"); onFinished(); return }
         if (!state.value.notificationsGranted) { message("Для фоновой диктовки разрешите уведомления Lacan: в них доступны Стоп и Отмена"); onFinished(); return }
         val token = gate.start() ?: return
-        val s = try { Session(token, spec, state.value.language, AudioSpool(File(context.cacheDir, "audio/${UUID.randomUUID()}.pcm")), state.value.removeHesitations) }
+        val s = try { Session(token, spec, state.value.language, AudioSpool(File(context.cacheDir, "audio/${UUID.randomUUID()}.pcm")), state.value.removeHesitations, state.value.finalPeriod) }
         catch (_: Exception) { gate.finish(token); message("Нет места для временной записи"); onFinished(); return }
         current = s
         mutable.update { it.copy(busy = true, recording = false, cancelling = false, preview = "", result = "", audioLevel = 0f,
@@ -333,13 +344,13 @@ class AppRuntime(private val context: Context) {
                 val level = ((20 * kotlin.math.log10(rms.coerceAtLeast(0.00001)) + 60) / 60).toFloat().coerceIn(0f, 1f)
                 mutable.update { if (current === s && s.recording) it.copy(audioLevel = level) else it }
                 s.spool.append(buffer, n)
-                s.segmenter.accept(buffer, n).forEach { check(s.queue.trySend(it).isSuccess) }
+                s.chunks.accept(n).forEach { check(s.queue.trySend(it).isSuccess) }
             }
             if (n < count || s.spool.sampleCount >= 9_600_000L) scope.launch { stop("limit") }
         }, onEnd = { failure ->
             if (failure != null) { s.reason = "interrupted"; scope.launch { message("Запись прервана. Сохраняю распознанную часть.") } }
             s.recording = false
-            s.segmenter.finish().forEach { s.queue.trySend(it) }
+            s.chunks.finish().forEach { s.queue.trySend(it) }
             s.queue.close(); s.captureEnded.complete(Unit)
             mutable.update { if (current === s) it.copy(recording = false, audioLevel = 0f, recordingElapsedMillis = s.stopElapsed(), status = "Завершаю распознавание…") else it }
         })
@@ -365,43 +376,47 @@ class AppRuntime(private val context: Context) {
         val s = current ?: run { dismissModelPreparation(); return }
         s.cancelled.set(true); gate.cancel(s.token); s.capture?.stop()
         // Native cancel only sets an atomic flag; actual close stays on serialized worker.
+        s.streaming?.cancel()
         engine?.cancel()
         mutable.update { it.copy(recording = false, cancelling = true, audioLevel = 0f, recordingElapsedMillis = s.stopElapsed(), preview = "", status = "Отменяю…") }
     }
     private suspend fun process(s: Session, onFinished: () -> Unit) {
-        val assembler = TranscriptAssembler()
-        var processedEnd = 0L
+        var transcript = ""
         var failed = false
         fun entry(text: String) = HistoryEntry(s.id, s.started, System.currentTimeMillis(), s.spool.sampleCount * 1000 / 16000,
             text, s.spec.title, s.language, s.reason)
         try {
             engineMutex.withLock {
                 val asr = engineFor(s.spec, s.language)
-                withContext(nativeDispatcher) { asr.beginSession(s.language) }
-                var lastPreview = 0L
-                while (!s.cancelled.get()) {
-                    val next = withTimeoutOrNull(2000) { s.queue.receiveCatching() }
-                    if (next != null) {
-                        val segment = next.getOrNull() ?: break
-                        val samples = withContext(Dispatchers.IO) { s.spool.read(segment.start, segment.end) }
-                        val start = System.nanoTime()
-                        val text = withContext(nativeDispatcher) { asr.transcribe(samples, s.language) }
+                if (!gate.accepts(s.token)) return@withLock
+                val stream = withContext(nativeDispatcher) { StreamingRecognition(asr.openStream(s.language)) }
+                s.streaming = stream
+                var lastDraft = 0L
+                try {
+                    for (packet in s.queue) {
+                        if (!gate.accepts(s.token)) { stream.cancel(); break }
+                        val samples = withContext(Dispatchers.IO) { s.spool.read(packet.start, packet.end) }
+                        val snapshot = withContext(nativeDispatcher) { stream.accept(packet, samples) }
                         if (!gate.accepts(s.token)) break
-                        assembler.append(text, segment.overlapSamples > 0); processedEnd = segment.end
-                        withContext(Dispatchers.IO) { if (assembler.text.isNotBlank()) history.draft(entry(assembler.text)) }
-                        val behind = s.spool.sampleCount - processedEnd
-                        val slow = System.nanoTime() - start > samples.size.toLong() * 1_000_000_000 / 16000
-                        mutable.update { it.copy(preview = assembler.text, status = if (!s.recording) "Завершаю распознавание…" else if (slow && behind > 32000) "Модель отстаёт · звук сохранён" else "Слушаю · локальное распознавание") }
-                    } else if (asr.allowsSpeculativePreviews && s.recording && s.spool.sampleCount - processedEnd >= 8000 && System.currentTimeMillis() - lastPreview >= 2000) {
-                        val end = s.spool.sampleCount
-                        val samples = withContext(Dispatchers.IO) { s.spool.read(maxOf(processedEnd, end - 128000), end) }
-                        // Skip silence previews; mandatory segments retain priority at next iteration.
-                        if (samples.any { kotlin.math.abs(it) > 0.025f }) {
-                            val text = withContext(nativeDispatcher) { asr.transcribe(samples, s.language) }
-                            if (gate.accepts(s.token)) mutable.update { it.copy(preview = listOf(assembler.text, text.trim()).filter(String::isNotBlank).joinToString(" ")) }
+                        transcript = snapshot
+                        val now = SystemClock.elapsedRealtime()
+                        if (transcript.isNotBlank() && now - lastDraft >= 2000) {
+                            withContext(Dispatchers.IO) { history.draft(entry(transcript)) }
+                            lastDraft = now
                         }
-                        lastPreview = System.currentTimeMillis()
+                        val behind = s.spool.sampleCount - stream.processedSamples
+                        mutable.update { it.copy(preview = transcript, status =
+                            if (!s.recording) "Завершаю распознавание…"
+                            else if (behind > 32000) "Модель отстаёт · звук сохранён"
+                            else "Слушаю · потоковое распознавание") }
                     }
+                    if (gate.accepts(s.token)) {
+                        val snapshot = withContext(nativeDispatcher) { stream.finish() }
+                        if (gate.accepts(s.token)) transcript = snapshot
+                    }
+                } finally {
+                    withContext(NonCancellable + nativeDispatcher) { stream.close() }
+                    s.streaming = null
                 }
             }
         } catch (_: Exception) {
@@ -409,7 +424,8 @@ class AppRuntime(private val context: Context) {
             message("Распознавание прервано. Доступный текст сохранён в истории.")
         } finally {
             s.capture?.stop(); s.captureEnded.await()
-            val finalText = if (s.removeHesitations) HesitationFilter.clean(assembler.text) else assembler.text
+            val cleanedText = if (s.removeHesitations) HesitationFilter.clean(transcript) else transcript
+            val finalText = FinalPunctuation.apply(cleanedText, s.finalPeriod)
             try {
                 if (s.cancelled.get()) {
                     withContext(Dispatchers.IO) { history.discardDraft(s.id) }

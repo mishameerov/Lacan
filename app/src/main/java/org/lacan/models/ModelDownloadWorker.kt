@@ -23,7 +23,8 @@ class ModelDownloadWorker(context: Context, parameters: WorkerParameters) : Coro
         try {
             while (true) {
                 val id = downloads.next() ?: return Result.success()
-                val spec = ModelCatalog.models.single { it.id == id }
+                val spec = ModelCatalog.activeModels.find { it.id == id }
+                if (spec == null) { downloads.cancel(id); continue }
                 try {
                     setForeground(ForegroundInfo(NOTIFICATION, notification(spec, downloads.state.value.progress[id] ?: 0f), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC))
                     var notifiedPercent = -1
